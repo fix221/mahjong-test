@@ -21,41 +21,34 @@ jobs:
       - name: Install 7-Zip
         run: brew install sevenzip
 
+      
       - name: Download latest release archive
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p downloads extracted
 
-          gh release download \
+          TAG=$(gh release view \
             --repo fix221/mahjong-test \
-            --latest \
+            --json tagName \
+            --jq '.tagName')
+
+          echo "Latest release: $TAG"
+
+          gh release download "$TAG" \
+            --repo fix221/mahjong-test \
             --pattern '*.7z' \
             --dir downloads
 
           ARCHIVE=$(find downloads -maxdepth 1 -name '*.7z' -print -quit)
 
           if [ -z "$ARCHIVE" ]; then
-            echo "Error: No .7z file found in latest release."
+            echo "Error: No .7z file found in release $TAG"
             exit 1
           fi
 
           echo "Found archive: $ARCHIVE"
           echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
-
-      - name: Extract project
-        run: |
-          7zz x "$ARCHIVE" -oextracted -y
-
-          PROJECT_DIR=$(find extracted -name pubspec.yaml \
-            -print -quit | xargs dirname)
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Error: Flutter project not found."
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
