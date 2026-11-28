@@ -1,0 +1,102 @@
+
+name: Build Mahjong Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Install 7-Zip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+
+      - name: Download latest release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p downloads extracted
+
+          TAG=$(gh release view \
+            --repo fix221/mahjong-test \
+            --json tagName \
+            --jq '.tagName')
+
+          echo "Latest release: $TAG"
+
+          gh release download "$TAG" \
+            --repo fix221/mahjong-test \
+            --pattern '*.7z' \
+            --dir downloads
+
+          ARCHIVE=$(find downloads -maxdepth 1 \
+            -name '*.7z' -print -quit)
+
+          if [ -z "$ARCHIVE" ]; then
+            echo "::error::No .7z archive found"
+            exit 1
+          fi
+
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Extract Flutter project
+        shell: bash
+        run: |
+          7z x "$ARCHIVE" -o"$GITHUB_WORKSPACE/extracted" -y
+
+          PUBSPEC=$(find "$GITHUB_WORKSPACE/extracted" \
+            -type f -name pubspec.yaml -print -quit)
+
+          if [ -z "$PUBSPEC" ]; then
+            echo "::error::Cannot find pubspec.yaml"
+            find extracted -maxdepth 4 -print
+            exit 1
+          fi
+
+          PROJECT_DIR="${PUBSPEC%/pubspec.yaml}"
+
+          if [ ! -d "$PROJECT_DIR/android" ]; then
+            echo "::error::Android project directory not found"
+            exit 1
+          fi
+
+          echo "Flutter project: $PROJECT_DIR"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter dependencies
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter pub get
+
+      - name: Build Android APK
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: flutter build apk --release
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mahjong-android
+          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
+          
