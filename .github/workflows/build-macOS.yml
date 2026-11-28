@@ -4,22 +4,58 @@ name: Build Mahjong macOS
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: macos-14
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install 7-Zip
         run: brew install sevenzip
 
-      - name: Extract Flutter project
+      - name: Download latest release archive
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          7zz x mahjong-v3.2.0.7z -o./extracted
+          mkdir -p downloads extracted
+
+          gh release download \
+            --repo fix221/mahjong-test \
+            --latest \
+            --pattern '*.7z' \
+            --dir downloads
+
+          ARCHIVE=$(find downloads -maxdepth 1 -name '*.7z' -print -quit)
+
+          if [ -z "$ARCHIVE" ]; then
+            echo "Error: No .7z file found in latest release."
+            exit 1
+          fi
+
+          echo "Found archive: $ARCHIVE"
+          echo "ARCHIVE=$ARCHIVE" >> "$GITHUB_ENV"
+
+      - name: Extract project
+        run: |
+          7zz x "$ARCHIVE" -oextracted -y
+
+          PROJECT_DIR=$(find extracted -name pubspec.yaml \
+            -print -quit | xargs dirname)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "Error: Flutter project not found."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -27,16 +63,24 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Install dependencies
-        working-directory: extracted/mahjong-v3.2.0
+      - name: Flutter dependencies
         run: flutter pub get
+        working-directory: ${{ env.PROJECT_DIR }}
 
       - name: Build macOS
-        working-directory: extracted/mahjong-v3.2.0
         run: flutter build macos --release
+        working-directory: ${{ env.PROJECT_DIR }}
 
-      - name: Upload macOS app
+      - name: Package app
+        run: |
+          cd "$PROJECT_DIR/build/macos/Build/Products/Release"
+          ditto -c -k --sequesterRsrc --keepParent \
+            *.app "$GITHUB_WORKSPACE/mahjong-macos.zip"
+
+      - name: Upload macOS build
         uses: actions/upload-artifact@v4
         with:
           name: mahjong-macos
-          path: extracted/mahjong-v3.2.0/build/macos/Build/Products/Release/*.app
+          path: mahjong-macos.zip
+          if-no-files-found: error
+          retention-days: 14
