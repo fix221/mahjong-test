@@ -1,0 +1,42 @@
+
+name: Build Mahjong macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install 7-Zip
+        run: brew install sevenzip
+
+      - name: Extract Flutter project
+        run: |
+          7zz x mahjong-v3.2.0.7z -o./extracted
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        working-directory: extracted/mahjong-v3.2.0
+        run: flutter pub get
+
+      - name: Build macOS
+        working-directory: extracted/mahjong-v3.2.0
+        run: flutter build macos --release
+
+      - name: Upload macOS app
+        uses: actions/upload-artifact@v4
+        with:
+          name: mahjong-macos
+          path: extracted/mahjong-v3.2.0/build/macos/Build/Products/Release/*.app
